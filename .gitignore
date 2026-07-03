@@ -6,3 +6,7 @@ venv/
 .env
 *.db
 .DS_Store
+
+# Fetched market data is reproducible via `python -m lab.cli fetch`
+data/*.csv
+data/*.parquet

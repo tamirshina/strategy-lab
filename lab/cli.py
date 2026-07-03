@@ -6,6 +6,7 @@ so what you measure here is what you would trade.
 
 Usage:
     python -m lab.cli list
+    python -m lab.cli fetch AAPL MSFT NVDA --period 3y      # pull real data
     python -m lab.cli run trend_pullback --data ./data
     python -m lab.cli run sma_cross --data ./data --capital 25000
     python -m lab.cli compare trend_pullback sma_cross --data ./data
@@ -46,6 +47,17 @@ def cmd_list(_args) -> None:
         print(f"  - {name}")
 
 
+def cmd_fetch(args) -> None:
+    from core.data.fetch import fetch_symbols
+
+    print(f"Fetching {len(args.symbols)} symbol(s) @ {args.period} -> {args.data}")
+    written = fetch_symbols(args.symbols, out_dir=args.data, period=args.period)
+    if not written:
+        print("Nothing fetched.")
+        sys.exit(1)
+    print(f"Done: {len(written)} file(s) written.")
+
+
 def cmd_run(args) -> None:
     strat = registry.get(args.strategy)
     data = _load(args.data, args.symbols)
@@ -75,6 +87,12 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("list", help="list registered strategies").set_defaults(func=cmd_list)
+
+    p_fetch = sub.add_parser("fetch", help="download real daily OHLCV via yfinance")
+    p_fetch.add_argument("symbols", nargs="+", help="tickers, e.g. AAPL MSFT NVDA")
+    p_fetch.add_argument("--data", default="./data", help="output directory")
+    p_fetch.add_argument("--period", default="2y", help="history window, e.g. 1y, 2y, 5y")
+    p_fetch.set_defaults(func=cmd_fetch)
 
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--data", default="./data", help="directory of <SYMBOL>.csv files")
