@@ -26,11 +26,17 @@ the bot trades.
 | `core/indicators.py` | SMA, RSI(2), ATR — pure functions, unit-tested |
 | `core/risk.py` | Position sizing, stop calc, exposure caps, `validate()` gate |
 | `core/params.py` | `RiskParams` + `BacktestParams` (strategy-agnostic) |
+| `core/spec.py` | `StrategySpec` — the safe, declarative vocabulary free text maps onto |
+| `core/nl_strategy.py` | Claude: free text → validated `StrategySpec` (+ warnings) |
 | `core/data/loaders.py` | Load real OHLCV from CSV/Parquet — backtest offline, no Gateway |
+| `core/data/fetch.py` | Pull real daily OHLCV via yfinance into `data/*.csv` |
 | `strategies/trend_pullback.py` | The Connors RSI(2) strategy as a `Strategy` |
 | `strategies/sma_cross.py` | SMA-crossover strategy (proves the engine is pluggable) |
+| `strategies/spec_strategy.py` | `SpecStrategy` — runs a `StrategySpec` through the engine |
 | `strategies/registry.py` | Name → strategy, for the CLI |
-| `lab/cli.py` | `stratlab` CLI: `list` / `run` / `compare` |
+| `lab/cli.py` | `stratlab` CLI: `list` / `fetch` / `run` / `compare` |
+| `api/main.py` | FastAPI backend: `/parse`, `/backtest`, `/symbols`, `/data/fetch` |
+| `frontend/` | Vite + React dashboard (free text → check → report) |
 | `config.py` | Connection ports, watchlist; re-exports risk/strategy params |
 | `connection.py` | IBKR connect/disconnect, account summary, daily bars |
 | `bot.py` | Daily live-paper loop: scan → size → bracket order → log |
@@ -38,12 +44,50 @@ the bot trades.
 | `report.py` | Performance metrics from the trade log |
 | `tests/` | Unit tests for indicators, risk math, strategies, engine |
 
-## Strategy-testing platform
+## Dashboard — describe a strategy in English, get a report
+
+The headline flow: **free text → check → backtest report**, in a web UI. You
+type a strategy in plain English; Claude maps it onto a safe, fixed vocabulary
+(price / SMA / RSI / ATR, comparisons, an ATR stop, a time stop) as a validated
+`StrategySpec` — never executable code — then the *same* engine backtests it.
+
+```
+User free text ─Claude─▶ StrategySpec (JSON, schema-validated)
+                              │  "check it": plain-English restatement + warnings
+                              ▼
+                         SpecStrategy ──▶ core.engine.run ──▶ metrics · equity curve · trades
+                                                 ▲
+                                     data/*.csv ◀─ yfinance
+```
+
+Run it (two processes):
+
+```bash
+# 1. Backend (FastAPI). Set ANTHROPIC_API_KEY to enable free-text parsing.
+export ANTHROPIC_API_KEY=sk-...        # optional; backtest works without it
+uvicorn api.main:app --reload          # http://127.0.0.1:8000
+
+# 2. Frontend (Vite + React), in another terminal
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+API endpoints (all under `/api`): `POST /strategy/parse` (text → spec + warnings,
+the "check it" step), `POST /backtest` (spec → report), `GET /symbols`,
+`POST /data/fetch`, `GET /health`.
+
+**Safety of the free-text path:** a `StrategySpec` is *data*, not code. Claude
+can only fill a fixed schema of known indicators and comparisons, so no user
+prompt can execute arbitrary logic — the worst a misread does is backtest a
+spec, which the UI shows you (and warns about what it couldn't capture) before
+you run it.
+
+## Strategy-testing platform (CLI)
 
 Backtest any registered strategy on real historical data (one `<SYMBOL>.csv`
 per symbol, with a date column + OHLCV), no live Gateway required:
 
 ```bash
+python -m lab.cli fetch AAPL MSFT NVDA --period 3y      # pull real data (yfinance)
 python -m lab.cli list                                   # registered strategies
 python -m lab.cli run trend_pullback --data ./data       # backtest one
 python -m lab.cli compare trend_pullback sma_cross --data ./data   # side by side
@@ -51,7 +95,8 @@ python -m lab.cli compare trend_pullback sma_cross --data ./data   # side by sid
 
 Add a strategy by subclassing `core.strategy.Strategy` (implement `features` /
 `entry` / `exit`) and registering it in `strategies/registry.py` — the engine,
-risk layer, and cost model are inherited unchanged.
+risk layer, and cost model are inherited unchanged. The dashboard's
+`SpecStrategy` is just another such strategy, driven by a declarative spec.
 
 ## Setup
 
