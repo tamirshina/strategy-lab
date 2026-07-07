@@ -15,17 +15,79 @@ function Tile({ label, value, tone }) {
   );
 }
 
+// The out-of-sample check is the number that counts; full-period metrics are
+// in-sample and flatter. Tone per verdict keeps the UI honest.
+const VERDICT_TONE = {
+  holds: "good",
+  weak: "warn",
+  no_edge: "bad",
+  insufficient_sample: "warn",
+};
+
+function OosPanel({ oos }) {
+  const rows = [
+    ["Window", (s) => `${s.start ?? "—"} → ${s.end ?? "—"}`],
+    ["Trades", (s) => s.metrics.n_trades],
+    ["Win rate", (s) => pct(s.metrics.win_rate)],
+    ["Avg R", (s) => num(s.metrics.avg_r) + "R"],
+    ["Expectancy/trade", (s) => money(s.metrics.expectancy)],
+    ["Profit factor", (s) => num(s.metrics.profit_factor)],
+    ["Total return", (s) => pct(s.metrics.total_return_pct)],
+    ["Max drawdown", (s) => pct(s.metrics.max_drawdown_pct)],
+  ];
+  return (
+    <>
+      <h3>Out-of-sample check (train {Math.round(oos.train_frac * 100)}%, split {oos.split_date})</h3>
+      <div className={`oos-verdict ${VERDICT_TONE[oos.verdict] || ""}`}>
+        <strong>{oos.verdict_label}</strong>
+        <ul>{oos.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th className="r">Train (in-sample)</th>
+              <th className="r">Validate (out-of-sample)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, get]) => (
+              <tr key={label}>
+                <td>{label}</td>
+                <td className="r">{get(oos.train)}</td>
+                <td className="r">{get(oos.validate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted">
+        Only the validate column counts — the train window is what the strategy
+        was tuned against.
+      </p>
+    </>
+  );
+}
+
 export default function Report({ report }) {
   const m = report.metrics;
   const edge = m.profit_factor != null && m.profit_factor > 1 && m.expectancy > 0;
+  const oos = report.oos;
 
   return (
     <section className="report">
       <div className="report-head">
         <h2>Backtest report</h2>
-        <span className={`verdict ${edge ? "good" : "bad"}`}>
-          {edge ? "Positive expectancy after costs" : "No defensible edge after costs"}
-        </span>
+        {oos ? (
+          <span className={`verdict ${VERDICT_TONE[oos.verdict] || "bad"}`}>
+            {oos.verdict_label}
+          </span>
+        ) : (
+          <span className={`verdict ${edge ? "good" : "bad"}`}>
+            {edge ? "Positive expectancy after costs (in-sample)" : "No defensible edge after costs"}
+          </span>
+        )}
       </div>
       <p className="muted">
         {report.description} &middot; tested on {report.symbols_tested?.join(", ")}
@@ -43,7 +105,16 @@ export default function Report({ report }) {
       </div>
 
       <h3>Equity curve</h3>
-      <EquityChart curve={report.equity_curve} startingCapital={report.starting_capital} />
+      <EquityChart
+        curve={report.equity_curve}
+        startingCapital={report.starting_capital}
+        splitDate={oos?.split_date}
+      />
+
+      {oos && <OosPanel oos={oos} />}
+      {report.oos_note && (
+        <p className="muted">Out-of-sample check skipped: {report.oos_note}</p>
+      )}
 
       <h3>Trades ({report.trades.length})</h3>
       <div className="table-wrap">

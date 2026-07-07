@@ -2,7 +2,7 @@
 // line with a filled area, a starting-capital baseline, and min/max/last labels
 // communicates the essentials without a charting dependency.
 
-export default function EquityChart({ curve, startingCapital }) {
+export default function EquityChart({ curve, startingCapital, splitDate }) {
   if (!curve || curve.length < 2) {
     return <p className="muted">Not enough data points to plot an equity curve.</p>;
   }
@@ -31,6 +31,9 @@ export default function EquityChart({ curve, startingCapital }) {
   const fmt = (v) => "$" + Math.round(v).toLocaleString();
   const baselineY = y(startingCapital);
 
+  // Where the out-of-sample window begins, if a split date falls inside the curve.
+  const splitIdx = splitDate ? curve.findIndex((p) => p.date >= splitDate) : -1;
+
   return (
     <svg
       className="equity-chart"
@@ -58,6 +61,20 @@ export default function EquityChart({ curve, startingCapital }) {
       />
       <polygon points={area} fill={stroke} opacity="0.12" />
       <polyline points={line} fill="none" stroke={stroke} strokeWidth="2" />
+      {splitIdx > 0 && (
+        <g>
+          <line
+            x1={x(splitIdx)} y1={PAD.top} x2={x(splitIdx)} y2={PAD.top + ih}
+            className="split-line"
+          />
+          <text x={x(splitIdx) - 6} y={PAD.top + 12} className="split-label" textAnchor="end">
+            in-sample
+          </text>
+          <text x={x(splitIdx) + 6} y={PAD.top + 12} className="split-label">
+            out-of-sample →
+          </text>
+        </g>
+      )}
       <circle cx={x(curve.length - 1)} cy={y(last)} r="3.5" fill={stroke} />
     </svg>
   );

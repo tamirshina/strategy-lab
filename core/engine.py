@@ -150,6 +150,7 @@ def run(
     starting_capital: float,
     rparams: RiskParams = RISK,
     bparams: BacktestParams = BACKTEST,
+    trade_start: pd.Timestamp | None = None,
 ) -> BacktestResult:
     """Run a portfolio backtest of `strategy` across multiple symbols.
 
@@ -157,6 +158,12 @@ def run(
     The engine is strategy-agnostic: all signal logic comes from `strategy`,
     while sizing, the hard stop, the time stop, costs and accounting are owned
     here so every strategy is tested on identical, honest terms.
+
+    `trade_start`: bars before this date are used only for indicator warm-up —
+    no entries are taken and no equity is recorded. Indicators are causal
+    (backward-looking), so this reproduces exactly what a live run beginning on
+    `trade_start` would see, and it is how out-of-sample validation isolates an
+    untouched window (core/validation.py).
     """
     feats = {sym: strategy.features(df) for sym, df in data.items()}
     calendar = (
@@ -180,6 +187,12 @@ def run(
         return cash + open_value
 
     for date in calendar:
+        # Warm-up window: indicators accumulate history, but nothing trades
+        # and no equity is recorded. No positions can exist here because the
+        # whole loop body is skipped, so there is nothing to fill or exit.
+        if trade_start is not None and date < trade_start:
+            continue
+
         # --- 1. Fill exits pending from yesterday, at today's open ---
         for sym, reason in pending_exits:
             if sym not in open_pos or date not in feats[sym].index:
@@ -268,7 +281,7 @@ def run(
         result.equity_curve.append((date, equity_now(date)))
 
     # Liquidate anything still open at the final close (honest accounting).
-    if calendar:
+    if result.equity_curve:
         last = calendar[-1]
         for sym, pos in list(open_pos.items()):
             f = feats[sym]

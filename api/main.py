@@ -21,10 +21,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from api.serialize import result_to_dict
+from api.serialize import result_to_dict, split_to_dict
 from core.data.loaders import load_dir
 from core.engine import run
 from core.spec import StrategySpec
+from core.validation import run_split
 from strategies.spec_strategy import SpecStrategy
 
 DATA_DIR = os.environ.get("DATA_DIR", "./data")
@@ -51,6 +52,10 @@ class BacktestRequest(BaseModel):
     capital: float = Field(default=10_000.0, gt=0)
     symbols: list[str] | None = Field(
         default=None, description="Override the spec's universe for this run"
+    )
+    oos_split: float = Field(
+        default=0.7, ge=0, lt=1,
+        description="Train fraction for the out-of-sample check; 0 disables it",
     )
 
 
@@ -129,4 +134,16 @@ def backtest(req: BacktestRequest) -> dict:
     payload = result_to_dict(res)
     payload["symbols_tested"] = sorted(data.keys())
     payload["description"] = req.spec.describe()
+
+    # Out-of-sample check rides along with every backtest (roadmap §4: baked
+    # in, not something the user has to remember). Headline metrics above stay
+    # full-period; the oos block is the honest read.
+    payload["oos"] = None
+    if req.oos_split:
+        try:
+            sr = run_split(strat, data, req.capital, train_frac=req.oos_split)
+            payload["oos"] = split_to_dict(sr)
+        except ValueError as exc:
+            payload["oos_note"] = str(exc)
+
     return payload

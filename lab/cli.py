@@ -64,6 +64,38 @@ def cmd_run(args) -> None:
     res = run(strat, data, starting_capital=args.capital)
     print(res.summary())
     print(f"Exits by reason: {_exits_by_reason(res)}")
+    if args.split:
+        _print_split(strat, data, args)
+
+
+def _print_split(strat, data, args) -> None:
+    from core.validation import VERDICT_LABELS, run_split
+
+    try:
+        sr = run_split(strat, data, args.capital, train_frac=args.split)
+    except ValueError as exc:
+        print(f"\nOut-of-sample check skipped: {exc}")
+        return
+
+    def row(label, r):
+        pf = "inf" if r.profit_factor == float("inf") else f"{r.profit_factor:.2f}"
+        start = r.equity_curve[0][0].date() if r.equity_curve else "—"
+        end = r.equity_curve[-1][0].date() if r.equity_curve else "—"
+        dates = f"{start} → {end}"
+        print(f"{label:<12}{dates:<25}{r.n_trades:>7}{r.win_rate*100:>7.1f}"
+              f"{r.avg_r:>+8.2f}{pf:>8}{r.total_return_pct*100:>+9.1f}"
+              f"{r.max_drawdown_pct*100:>8.1f}")
+
+    hdr = (f"{'window':<12}{'dates':<25}{'trades':>7}{'win%':>7}{'avgR':>8}"
+           f"{'PF':>8}{'return%':>9}{'maxDD%':>8}")
+    print(f"\nOut-of-sample check (train {sr.train_frac:.0%}, split {sr.split_date.date()}):")
+    print(hdr)
+    print("-" * len(hdr))
+    row("train (IS)", sr.train)
+    row("validate", sr.validate)
+    print(f"\nVerdict: {VERDICT_LABELS[sr.verdict]}")
+    for reason in sr.reasons:
+        print(f"  - {reason}")
 
 
 def cmd_compare(args) -> None:
@@ -101,6 +133,10 @@ def main(argv: list[str] | None = None) -> None:
 
     p_run = sub.add_parser("run", parents=[common], help="backtest one strategy")
     p_run.add_argument("strategy", help="strategy name (see `list`)")
+    p_run.add_argument(
+        "--split", type=float, default=0.7, metavar="FRAC",
+        help="train fraction for the out-of-sample check (default 0.7; 0 disables)",
+    )
     p_run.set_defaults(func=cmd_run)
 
     p_cmp = sub.add_parser("compare", parents=[common], help="backtest several side by side")
